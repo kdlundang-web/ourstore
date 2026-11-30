@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0E6A4E">
+<title>Store Loan List</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: phone-first ledger. A sticky store header, three tabs, one column of records; forms open as bottom sheets. */
+:root{
+  --bg:#F2F5F3; --surface:#FFFFFF; --sunk:#E8EEEA; --ink:#14221C; --muted:#5B6B63; --line:#D9E2DD;
+  --accent:#0E6A4E; --accent-ink:#FFFFFF; --gold:#D9960F; --gold-soft:#FBEFD3;
+  --debt:#B2362A; --paid:#1C7848;
+  --display:"Outfit",ui-sans-serif,system-ui,sans-serif;
+  --body:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --r:12px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0E1512; --surface:#16201B; --sunk:#1D2923; --ink:#E4EDE8; --muted:#92A399; --line:#27352E;
+  --accent:#3DB487; --accent-ink:#04130D; --gold:#F0B53A; --gold-soft:#3A2E12;
+  --debt:#F27C6F; --paid:#5DCB92; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0E1512; --surface:#16201B; --sunk:#1D2923; --ink:#E4EDE8; --muted:#92A399; --line:#27352E;
+  --accent:#3DB487; --accent-ink:#04130D; --gold:#F0B53A; --gold-soft:#3A2E12;
+  --debt:#F27C6F; --paid:#5DCB92; color-scheme:dark}
+*{box-sizing:border-box}
+html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--body);-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--accent)}
+.money,.num{font-variant-numeric:tabular-nums}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.wrap{max-width:720px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+
+header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--accent);color:var(--accent-ink)}
+header.top .wrap{padding-block:14px 0;display:flex;flex-direction:column;gap:10px}
+.brand{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.brand h1{margin:0;font:600 1.35rem/1.1 var(--display);letter-spacing:.01em;text-wrap:balance}
+.brand small{opacity:.8;font-size:.78rem;letter-spacing:.06em;text-transform:uppercase}
+nav.tabs{display:flex;gap:4px}
+nav.tabs button{flex:1;background:none;border:0;color:inherit;opacity:.75;padding:10px 4px 12px;font-weight:600;border-bottom:3px solid transparent}
+nav.tabs button[aria-selected="true"]{opacity:1;border-bottom-color:var(--gold)}
+
+main .wrap{padding-block:18px 120px;display:flex;flex-direction:column;gap:16px}
+.banner{background:var(--gold-soft);border:1px solid var(--gold);border-radius:var(--r);padding:12px 14px;font-size:.92rem}
+
+.summary{display:grid;grid-template-columns:1fr auto;align-items:end;gap:4px 12px;padding:18px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r)}
+.summary .label{font-size:.75rem;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.summary .big{font:600 2rem/1.1 var(--display);color:var(--debt)}
+.summary .sub{color:var(--muted);font-size:.9rem;text-align:right}
+
+.search{width:100%;padding:12px 14px;border-radius:var(--r);border:1px solid var(--line);background:var(--surface)}
+.row-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.row-head h2{margin:0;font:600 1.1rem var(--display)}
+
+.list{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.item{display:flex;align-items:center;gap:12px;padding:14px 16px;border:0;border-top:1px solid var(--line);background:none;text-align:left;width:100%}
+.item:first-child{border-top:0}
+button.item:hover{background:var(--sunk)}
+.item .grow{flex:1;min-width:0}
+.item .name{font-weight:600;overflow-wrap:anywhere}
+.item .meta{color:var(--muted);font-size:.85rem}
+.item .amt{font-weight:600;white-space:nowrap}
+.debt{color:var(--debt)} .paid{color:var(--paid)} .muted{color:var(--muted)}
+.empty{padding:28px 18px;text-align:center;color:var(--muted)}
+.empty strong{display:block;color:var(--ink);font:600 1.05rem var(--display);margin-bottom:4px}
+
+.btn{border:0;border-radius:10px;padding:12px 16px;font-weight:600;background:var(--sunk);color:var(--ink)}
+.btn.primary{background:var(--accent);color:var(--accent-ink)}
+.btn.gold{background:var(--gold);color:#1B1405}
+.btn.danger{background:none;color:var(--debt);border:1px solid var(--debt)}
+.btn.small{padding:7px 12px;font-size:.88rem}
+.btn:disabled{opacity:.5;cursor:default}
+.actions{display:flex;flex-wrap:wrap;gap:8px}
+.actions .btn{flex:1 1 140px}
+
+.fab{position:fixed;right:max(16px,calc(env(safe-area-inset-right,0px) + 16px));bottom:calc(env(safe-area-inset-bottom,0px) + 18px);z-index:6;border:0;border-radius:999px;padding:16px 22px;background:var(--gold);color:#1B1405;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.22)}
+
+.back{background:none;border:0;color:var(--accent);font-weight:600;padding:4px 0;align-self:flex-start}
+.cust-head h2{margin:0;font:600 1.6rem/1.15 var(--display);overflow-wrap:anywhere}
+.chip{display:inline-block;font-size:.72rem;font-weight:600;letter-spacing:.05em;text-transform:uppercase;padding:2px 8px;border-radius:999px;background:var(--sunk);color:var(--muted)}
+.chip.loan{background:color-mix(in srgb,var(--debt) 14%,transparent);color:var(--debt)}
+.chip.pay{background:color-mix(in srgb,var(--paid) 16%,transparent);color:var(--paid)}
+.lines{margin:6px 0 0;padding:0;list-style:none;font-size:.88rem;color:var(--muted)}
+.lines li{display:flex;justify-content:space-between;gap:10px}
+.hist{align-items:flex-start}
+.del{background:none;border:0;color:var(--muted);font-size:.8rem;padding:4px 0;text-decoration:underline}
+.del.armed{color:var(--debt);font-weight:600}
+
+.paycard{background:var(--surface);border:1px dashed var(--accent);border-radius:var(--r);padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.paycard .label{font-size:.75rem;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.paycard .acct{font:600 1.15rem var(--display);overflow-wrap:anywhere}
+
+form.stack,.stack{display:flex;flex-direction:column;gap:12px}
+label.f{display:flex;flex-direction:column;gap:5px;font-size:.85rem;font-weight:600;color:var(--muted)}
+label.f input,label.f select,label.f textarea,.inp{padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-weight:400;font-size:1rem;width:100%}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.two>*{min-width:0}
+
+.sheet-back{position:fixed;inset:0;z-index:20;background:rgba(5,15,10,.45);display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--surface);width:100%;max-width:720px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:18px max(16px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 20px) max(16px,env(safe-area-inset-left,0px))}
+.sheet-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.sheet-head h3{margin:0;font:600 1.25rem var(--display)}
+.x{background:var(--sunk);border:0;border-radius:999px;width:34px;height:34px;font-size:1.1rem}
+
+.picker{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.pick{display:flex;justify-content:space-between;gap:10px;width:100%;padding:11px 12px;border:0;border-top:1px solid var(--line);background:none;text-align:left}
+.pick:first-child{border-top:0}
+.pick:hover{background:var(--sunk)}
+.pick .plus{color:var(--accent);font-weight:700}
+.cart{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.cline{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:10px;padding:10px 12px;border-top:1px solid var(--line)}
+.cline:first-child{border-top:0}
+.cline .nm{min-width:0;overflow-wrap:anywhere;font-weight:600}
+.cline .nm small{display:block;font-weight:400;color:var(--muted)}
+.qty{display:flex;align-items:center;gap:4px}
+.qty button{width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:var(--bg);font-weight:700}
+.qty span{min-width:22px;text-align:center}
+.total-bar{display:flex;justify-content:space-between;align-items:baseline;padding:14px 0 4px;border-top:2px solid var(--ink)}
+.total-bar span:first-child{font-size:.78rem;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.total-bar .money{font:700 1.8rem var(--display);color:var(--debt)}
+textarea.msg{min-height:220px;font-size:.92rem;line-height:1.45}
+
+.btn.google{background:var(--surface);color:var(--ink);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;gap:10px}
+.btn.fb{background:#1877F2;color:#fff;display:flex;align-items:center;justify-content:center;gap:10px}
+.btn.fb svg,.btn.google svg{width:20px;height:20px;flex:none}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 86px);z-index:30;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-weight:600;font-size:.9rem;max-width:calc(100% - 32px)}
+@media (prefers-reduced-motion:no-preference){.sheet{animation:up .18s ease-out}@keyframes up{from{transform:translateY(24px);opacity:.6}}}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><h1 id="storeName">Our Store</h1><small>Loan list <button id="signOut" style="background:none;border:0;color:inherit;text-decoration:underline;padding:0;font:inherit;letter-spacing:inherit;text-transform:inherit">· Sign out</button></small></div>
+    <nav class="tabs" role="tablist">
+      <button id="tab-customers" role="tab" aria-selected="true" data-tab="customers">Loans</button>
+      <button id="tab-products" role="tab" aria-selected="false" data-tab="products">Products</button>
+      <button id="tab-settings" role="tab" aria-selected="false" data-tab="settings">Settings</button>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+    <div id="notice" class="banner" hidden></div>
+
+    <!-- SIGN IN -->
+    <section id="v-login" hidden>
+      <div class="stack" style="background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:20px;max-width:420px;margin:24px auto 0">
+        <div class="row-head"><h2>Sign in</h2></div>
+        <p class="muted" style="margin:0;font-size:.92rem">Customers: sign in to see your loan list and balance. Use the same account whose email you gave the store.</p>
+        <button class="btn google" id="gBtn" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 6.9-10.3 6.9-17.7z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.2 1.5-5 2.3-8.2 2.3-6.2 0-11.5-4.2-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>Continue with Google</button>
+        <button class="btn fb" id="fBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M24 12a12 12 0 1 0-13.9 11.9v-8.4H7.1V12h3V9.4c0-3 1.8-4.7 4.5-4.7 1.3 0 2.7.2 2.7.2v3h-1.5c-1.5 0-2 .9-2 1.9V12h3.4l-.5 3.5h-2.9v8.4A12 12 0 0 0 24 12z"/></svg>Continue with Facebook</button>
+        <p id="lgErr" class="debt" style="margin:0;font-size:.9rem" hidden></p>
+        <p class="muted" style="margin:0;font-size:.8rem">Opened this from Messenger? If sign-in fails, tap ⋮ and choose “Open in browser”.</p>
+      </div>
+    </section>
+
+    <!-- CUSTOMER'S OWN VIEW -->
+    <section id="v-me" class="stack" hidden></section>
+
+    <!-- LOANS / CUSTOMERS -->
+    <section id="v-customers" class="stack">
+      <div class="summary">
+        <span class="label">Total unpaid</span><span></span>
+        <span class="big money" id="sumTotal">₱0.00</span>
+        <span class="sub" id="sumCount">No one owes yet</span>
+      </div>
+      <div class="row-head"><h2>Customers</h2><button class="btn small" id="addCustomerBtn">+ Add customer</button></div>
+      <input id="custSearch" class="search" type="search" placeholder="Search customer name" autocomplete="off">
+      <div class="list" id="custList"></div>
+    </section>
+
+    <!-- CUSTOMER DETAIL -->
+    <section id="v-detail" class="stack" hidden></section>
+
+    <!-- PRODUCTS -->
+    <section id="v-products" class="stack" hidden>
+      <form id="prodForm" class="stack" style="background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px">
+        <div class="row-head"><h2>Add a product</h2></div>
+        <div class="two">
+          <label class="f">Product name<input id="pName" required placeholder="e.g. Rice 1kg"></label>
+          <label class="f">Price<input id="pPrice" required type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></label>
+        </div>
+        <button class="btn primary" type="submit">Save product</button>
+      </form>
+      <input id="prodSearch" class="search" type="search" placeholder="Search products" autocomplete="off">
+      <div class="list" id="prodList"></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="v-settings" hidden>
+      <form id="setForm" class="stack" style="background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px">
+        <div class="row-head"><h2>Store details</h2></div>
+        <div class="two">
+          <label class="f">Store name<input id="sStore" placeholder="e.g. Aling Rosa's Store"></label>
+          <label class="f">Currency symbol<input id="sCur" placeholder="₱" maxlength="4"></label>
+        </div>
+        <div class="row-head" style="margin-top:6px"><h2>How customers pay online</h2></div>
+        <p class="muted" style="margin:0;font-size:.9rem">These details appear on each customer's page and in the balance message you send them.</p>
+        <div class="two">
+          <label class="f">Payment app or bank<input id="sMethod" placeholder="e.g. GCash"></label>
+          <label class="f">Account number<input id="sNumber" inputmode="tel" placeholder="e.g. 0917 123 4567"></label>
+        </div>
+        <label class="f">Account name<input id="sAcctName" placeholder="e.g. Rosa D."></label>
+        <label class="f">Note to customers<textarea id="sNote" rows="2" placeholder="e.g. Please send a screenshot or reference number after paying."></textarea></label>
+        <button class="btn primary" type="submit">Save settings</button>
+      </form>
+    </section>
+  </div>
+</main>
+
+<button class="fab" id="fab">+ New loan</button>
+<div id="sheetRoot"></div>
+<div id="toastRoot"></div>
+
+<script>
+(function(){
+const S={authed:false,products:[],customers:[],loans:[],payments:[],settings:{},loaded:new Set(),tab:'customers',customerId:null};
+let db=null;
+
+/* ---------- helpers ---------- */
+function h(tag,attrs,...kids){const e=document.createElement(tag);if(attrs)for(const k in attrs){const v=attrs[k];if(v==null||v===false)continue;if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k==='text')e.textContent=v;else e.setAttribute(k,v===true?'':v)}for(const c of kids.flat()){if(c==null||c===false)continue;e.append(c instanceof Node?c:document.createTextNode(String(c)))}return e}
+const $=id=>document.getElementById(id);
+const r2=n=>Math.round((Number(n)||0)*100)/100;
+const cur=()=>(S.settings.currency||'₱');
+const money=n=>{const v=r2(n);return (v<0?'-':'')+cur()+Math.abs(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})};
+function today(){const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)}
+function fmtDate(s){if(!s)return'';const d=new Date(s+'T00:00:00');return isNaN(d)?s:d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}
+function toast(msg){const t=h('div',{class:'toast',role:'status',text:msg});$('toastRoot').replaceChildren(t);setTimeout(()=>{if(t.isConnected)t.remove()},2600)}
+function errMsg(e){if(e&&e.code==='permission-denied')return'You don\'t have permission to change this list. Ask the owner for edit access.';if(e&&e.code==='quota_exceeded')return'The list is full. Delete old records to make room.';return'Couldn\'t save. Check your connection and try again.'}
+async function write(fn,okMsg){if(!db){toast('Sign in to save changes.');return false}try{await fn();if(okMsg)toast(okMsg);return true}catch(e){toast(errMsg(e));return false}}
+function armDelete(btn,label,action){let armed=false,timer;btn.textContent=label;btn.addEventListener('click',ev=>{ev.stopPropagation();if(!armed){armed=true;btn.classList.add('armed');btn.textContent='Tap again to delete';timer=setTimeout(()=>{armed=false;btn.classList.remove('armed');btn.textContent=label},3500)}else{clearTimeout(timer);action()}});return btn}
+
+/* ---------- balances ---------- */
+function balances(){const b={};for(const l of S.loans)b[l.customerId]=r2((b[l.customerId]||0)+(Number(l.total)||0));for(const p of S.payments)b[p.customerId]=r2((b[p.customerId]||0)-(Number(p.amount)||0));return b}
+
+/* ---------- sheet ---------- */
+function closeSheet(){$('sheetRoot').replaceChildren()}
+function openSheet(title,body){const back=h('div',{class:'sheet-back',onclick:e=>{if(e.target===back)closeSheet()}},h('div',{class:'sheet',role:'dialog','aria-modal':'true','aria-label':title},h('div',{class:'sheet-head'},h('h3',{text:title}),h('button',{class:'x','aria-label':'Close',onclick:closeSheet,text:'✕'})),body));$('sheetRoot').replaceChildren(back);const f=back.querySelector('input,select,textarea');if(f)setTimeout(()=>f.focus(),50)}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
+
+/* ---------- tabs ---------- */
+function setTab(t){S.tab=t;if(t!=='customers')S.customerId=null;for(const b of document.querySelectorAll('nav.tabs button'))b.setAttribute('aria-selected',String(b.dataset.tab===t));render();window.scrollTo(0,0)}
+for(const b of document.querySelectorAll('nav.tabs button'))b.addEventListener('click',()=>setTab(b.dataset.tab));
+
+/* ---------- render ---------- */
+function render(){
+  $('storeName').textContent=S.settings.storeName||'Our Store';
+  $('v-login').hidden=S.authed;$('signOut').hidden=!S.authed;
+  const staff=S.authed&&S.role==='staff';document.querySelector('nav.tabs').hidden=!staff;$('v-me').hidden=!(S.authed&&S.role==='customer');
+  if(!staff){for(const id of ['v-customers','v-detail','v-products','v-settings','fab'])$(id).hidden=true;if(S.authed)renderMe();return}
+  const inDetail=S.tab==='customers'&&S.customerId;
+  $('v-customers').hidden=!(S.tab==='customers'&&!S.customerId);
+  $('v-detail').hidden=!inDetail;
+  $('v-products').hidden=S.tab!=='products';
+  $('v-settings').hidden=S.tab!=='settings';
+  $('fab').hidden=S.tab!=='customers';
+  if(S.tab==='customers'){inDetail?renderDetail():renderCustomers()}
+  if(S.tab==='products')renderProducts();
+  if(S.tab==='settings')fillSettings();
+}
+
+function renderCustomers(){
+  const bal=balances();
+  const owing=S.customers.filter(c=>(bal[c.id]||0)>0.004);
+  $('sumTotal').textContent=money(owing.reduce((a,c)=>a+bal[c.id],0));
+  $('sumCount').textContent=owing.length?`${owing.length} customer${owing.length>1?'s':''} owe`:'No one owes right now';
+  const q=$('custSearch').value.trim().toLowerCase();
+  const list=S.customers.filter(c=>!q||(c.name||'').toLowerCase().includes(q)).sort((a,b)=>(bal[b.id]||0)-(bal[a.id]||0)||(a.name||'').localeCompare(b.name||''));
+  const box=$('custList');
+  if(!S.loaded.has('customers')&&db){box.replaceChildren(h('div',{class:'empty',text:'Loading your list…'}));return}
+  if(!S.customers.length){box.replaceChildren(h('div',{class:'empty'},h('strong',{text:'No customers yet'}),'Tap “+ Add customer” to add the first person from the notebook, then record what they took.'));return}
+  if(!list.length){box.replaceChildren(h('div',{class:'empty',text:'No customer matches that name.'}));return}
+  box.replaceChildren(...list.map(c=>{const b=bal[c.id]||0;const n=S.loans.filter(l=>l.customerId===c.id).length;return h('button',{class:'item',onclick:()=>{S.customerId=c.id;render();window.scrollTo(0,0)}},
+    h('div',{class:'grow'},h('div',{class:'name',text:c.name||'Unnamed'}),h('div',{class:'meta',text:[c.phone,n?`${n} loan${n>1?'s':''}`:'No loans yet'].filter(Boolean).join(' · ')})),
+    h('div',{class:'amt money '+(b>0.004?'debt':b<-0.004?'paid':'muted'),text:b>0.004?money(b):b<-0.004?money(-b)+' extra':'Paid up'}))}));
+}
+
+function renderDetail(){
+  const c=S.customers.find(x=>x.id===S.customerId);const v=$('v-detail');
+  if(!c){S.customerId=null;render();return}
+  const b=balances()[c.id]||0;
+  const loans=S.loans.filter(l=>l.customerId===c.id).map(l=>({...l,kind:'loan'}));
+  const pays=S.payments.filter(p=>p.customerId===c.id).map(p=>({...p,kind:'pay'}));
+  const hist=[...loans,...pays].sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.createdAt||0)-(a.createdAt||0));
+  const st=S.settings;
+  v.replaceChildren(
+    h('button',{class:'back',onclick:()=>{S.customerId=null;render()},text:'← All customers'}),
+    h('div',{class:'cust-head row-head',style:'align-items:flex-start'},h('div',{style:'min-width:0'},h('h2',{text:c.name||'Unnamed'}),c.phone?h('div',{class:'muted',text:c.phone}):null,
+      h('div',{class:'meta',style:'font-size:.85rem;color:var(--muted)',text:c.email?'Can view online: '+c.email:'No online access yet. Tap Edit to add their Gmail or Facebook email.'})),
+      h('button',{class:'btn small',onclick:()=>openCustomer(c),text:'Edit'})),
+    h('div',{class:'summary'},h('span',{class:'label',text:'Balance to pay'}),h('span'),
+      h('span',{class:'big money '+(b>0.004?'debt':'paid'),text:b>0.004?money(b):b<-0.004?money(-b)+' extra':'Paid up'}),
+      h('span',{class:'sub',text:`${loans.length} loan${loans.length===1?'':'s'} · ${pays.length} payment${pays.length===1?'':'s'}`})),
+    h('div',{class:'actions'},
+      h('button',{class:'btn primary',onclick:()=>openLoan(c.id),text:'+ New loan'}),
+      h('button',{class:'btn gold',onclick:()=>openPayment(c.id,b),text:'Record payment'}),
+      h('button',{class:'btn',onclick:()=>openMessage(c,b,loans,pays),text:'Send balance'})),
+    st.payNumber?h('div',{class:'paycard'},h('span',{class:'label',text:'Pay online'}),h('span',{class:'acct num',text:`${st.payMethod||'Pay to'} · ${st.payNumber}`}),st.payName?h('span',{class:'muted',text:st.payName}):null):
+      h('div',{class:'banner'},'Add your GCash or bank details in ',h('button',{class:'back',style:'display:inline;padding:0',onclick:()=>setTab('settings'),text:'Settings'}),' so customers know where to pay online.'),
+    h('div',{class:'row-head'},h('h2',{text:'History'})),
+    hist.length?h('div',{class:'list'},hist.map(x=>x.kind==='loan'?loanRow(x):payRow(x))):h('div',{class:'list'},h('div',{class:'empty'},h('strong',{text:'Nothing recorded yet'}),'Tap “+ New loan” to record what they took.')),
+    h('div',{style:'margin-top:8px'},armDelete(h('button',{class:'del'}),'Delete this customer and all their records',async()=>{
+      const ok=await write(async()=>{for(const l of loans)await db.doc('loans/'+l.id).delete();for(const p of pays)await db.doc('payments/'+p.id).delete();await db.doc('customers/'+c.id).delete()},'Customer deleted');
+      if(ok){S.customerId=null;render()}}))
+  );
+}
+function loanRow(l,ro){return h('div',{class:'item hist'},h('div',{class:'grow'},
+  h('div',{},h('span',{class:'chip loan',text:'Loan'}),' ',h('span',{class:'meta',text:fmtDate(l.date)})),
+  h('ul',{class:'lines'},(l.items||[]).map(it=>h('li',{},h('span',{text:`${it.qty} × ${it.name}`}),h('span',{class:'money',text:money(it.price*it.qty)})))),
+  l.note?h('div',{class:'meta',text:l.note}):null,
+  ro?null:armDelete(h('button',{class:'del'}),'Delete',()=>write(()=>db.doc('loans/'+l.id).delete(),'Loan deleted'))),
+  h('div',{class:'amt money debt',text:money(l.total)}))}
+function payRow(p,ro){return h('div',{class:'item hist'},h('div',{class:'grow'},
+  h('div',{},h('span',{class:'chip pay',text:'Paid'}),' ',h('span',{class:'meta',text:fmtDate(p.date)})),
+  h('div',{class:'meta',text:[p.method,p.ref?'Ref '+p.ref:''].filter(Boolean).join(' · ')}),
+  ro?null:armDelete(h('button',{class:'del'}),'Delete',()=>write(()=>db.doc('payments/'+p.id).delete(),'Payment deleted'))),
+  h('div',{class:'amt money paid',text:'−'+money(p.amount)}))}
+
+function renderProducts(){
+  const q=$('prodSearch').value.trim().toLowerCase();const box=$('prodList');
+  const list=S.products.filter(p=>!q||(p.name||'').toLowerCase().includes(q)).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+  if(!S.loaded.has('products')&&db){box.replaceChildren(h('div',{class:'empty',text:'Loading products…'}));return}
+  if(!S.products.length){box.replaceChildren(h('div',{class:'empty'},h('strong',{text:'No products yet'}),'Add the things you sell and their prices above. They\'ll show up when you record a loan.'));return}
+  if(!list.length){box.replaceChildren(h('div',{class:'empty',text:'No product matches that name.'}));return}
+  box.replaceChildren(...list.map(p=>h('button',{class:'item',onclick:()=>openProduct(p)},h('div',{class:'grow'},h('div',{class:'name',text:p.name}),h('div',{class:'meta',text:'Tap to edit'})),h('div',{class:'amt money',text:money(p.price)}))));
+}
+
+let settingsFilled=false;
+function fillSettings(force){if(settingsFilled&&!force)return;const s=S.settings;$('sStore').value=s.storeName||'';$('sCur').value=s.currency||'₱';$('sMethod').value=s.payMethod||'';$('sNumber').value=s.payNumber||'';$('sAcctName').value=s.payName||'';$('sNote').value=s.payNote||'';settingsFilled=S.loaded.has('settings')}
+
+/* ---------- forms ---------- */
+$('custSearch').addEventListener('input',renderCustomers);
+$('prodSearch').addEventListener('input',renderProducts);
+$('fab').addEventListener('click',()=>openLoan(S.customerId));
+$('addCustomerBtn').addEventListener('click',()=>openCustomer());
+
+$('prodForm').addEventListener('submit',async e=>{e.preventDefault();const name=$('pName').value.trim();const price=r2($('pPrice').value);if(!name)return;
+  if(await write(()=>db.collection('products').add({name,price,createdAt:Date.now()}),`${name} saved`)){$('pName').value='';$('pPrice').value='';$('pName').focus()}});
+
+$('setForm').addEventListener('submit',async e=>{e.preventDefault();
+  const data={storeName:$('sStore').value.trim(),currency:$('sCur').value.trim()||'₱',payMethod:$('sMethod').value.trim(),payNumber:$('sNumber').value.trim(),payName:$('sAcctName').value.trim(),payNote:$('sNote').value.trim()};
+  await write(()=>db.doc('settings/store').set(data),'Settings saved')});
+
+const emailOf=cid=>{const c=S.customers.find(x=>x.id===cid);return (c&&c.email)||''};
+function openCustomer(c){
+  const ed=!!c;
+  const name=h('input',{id:'cName',required:true,placeholder:'e.g. Mang Ben',value:ed?c.name||'':null});
+  const phone=h('input',{id:'cPhone',inputmode:'tel',placeholder:'Optional',value:ed?c.phone||'':null});
+  const email=h('input',{id:'cEmail',type:'email',autocomplete:'off',placeholder:'Optional, e.g. ben@gmail.com',value:ed?c.email||'':null});
+  const form=h('form',{class:'stack'},h('label',{class:'f'},'Name',name),h('label',{class:'f'},'Phone or note',phone),
+    h('label',{class:'f'},'Email for viewing online',email),
+    h('p',{class:'muted',style:'margin:0;font-size:.85rem',text:'The email of their Google or Facebook account. When they sign in with it, they can see their own loans and balance, but can\'t change anything.'}),
+    h('button',{class:'btn primary',type:'submit',text:ed?'Save changes':'Add customer'}));
+  form.addEventListener('submit',async e=>{e.preventDefault();const n=name.value.trim();if(!n)return;
+    const data={name:n,phone:phone.value.trim(),email:email.value.trim().toLowerCase()};let ref;
+    if(ed){
+      const changed=data.email!==(c.email||'');
+      if(await write(async()=>{await db.doc('customers/'+c.id).update(data);if(changed){for(const l of S.loans.filter(x=>x.customerId===c.id))await db.doc('loans/'+l.id).update({customerEmail:data.email});for(const p of S.payments.filter(x=>x.customerId===c.id))await db.doc('payments/'+p.id).update({customerEmail:data.email})}},'Customer updated'))closeSheet();
+    }else if(await write(async()=>{ref=await db.collection('customers').add({...data,createdAt:Date.now()})},`${n} added`)){closeSheet();S.customerId=ref.id;render()}});
+  openSheet(ed?'Edit customer':'Add customer',form);
+}
+
+function renderMe(){
+  const v=$('v-me');const me=S.user||{};
+  if(!S.loaded.has('customers')){v.replaceChildren(h('div',{class:'list'},h('div',{class:'empty',text:'Loading your account…'})));return}
+  if(!S.customers.length){v.replaceChildren(h('div',{class:'list'},h('div',{class:'empty'},h('strong',{text:'Your account isn\'t linked yet'}),
+    me.email?['Ask the store to add this email to your customer record: ',h('strong',{style:'display:inline;font:inherit;font-weight:700',text:me.email})]:'Your account didn\'t share an email address. Try signing in with Google instead.')));return}
+  const bal=balances();const st=S.settings;
+  v.replaceChildren(...S.customers.map(c=>{const b=bal[c.id]||0;
+    const loans=S.loans.filter(l=>l.customerId===c.id).map(l=>({...l,kind:'loan'}));const pays=S.payments.filter(p=>p.customerId===c.id).map(p=>({...p,kind:'pay'}));
+    const hist=[...loans,...pays].sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.createdAt||0)-(a.createdAt||0));
+    return h('div',{class:'stack'},
+      h('div',{class:'cust-head'},h('h2',{text:'Hi, '+(c.name||'there')}),h('div',{class:'muted',text:'Your list at '+(st.storeName||'the store')})),
+      h('div',{class:'summary'},h('span',{class:'label',text:'Your balance'}),h('span'),
+        h('span',{class:'big money '+(b>0.004?'debt':'paid'),text:b>0.004?money(b):b<-0.004?money(-b)+' extra':'Paid up'}),
+        h('span',{class:'sub',text:`${loans.length} loan${loans.length===1?'':'s'} · ${pays.length} payment${pays.length===1?'':'s'}`})),
+      st.payNumber&&b>0.004?h('div',{class:'paycard'},h('span',{class:'label',text:'Pay online'}),h('span',{class:'acct num',text:`${st.payMethod||'Pay to'} · ${st.payNumber}`}),st.payName?h('span',{class:'muted',text:st.payName}):null,
+        st.payNote?h('span',{class:'muted',style:'font-size:.88rem',text:st.payNote}):null,
+        h('button',{class:'btn small primary',style:'align-self:flex-start',onclick:()=>{try{navigator.clipboard.writeText(st.payNumber).then(()=>toast('Number copied'),()=>toast('Press and hold the number to copy it.'))}catch(_){toast('Press and hold the number to copy it.')}},text:'Copy number'})):null,
+      h('div',{class:'row-head'},h('h2',{text:'History'})),
+      hist.length?h('div',{class:'list'},hist.map(x=>x.kind==='loan'?loanRow(x,true):payRow(x,true))):h('div',{class:'list'},h('div',{class:'empty',text:'Nothing recorded yet.'})))}));
+}
+
+function openProduct(p){
+  const name=h('input',{id:'epName',value:p.name||''});const price=h('input',{id:'epPrice',type:'number',inputmode:'decimal',min:'0',step:'0.01',value:String(p.price??'')});
+  const form=h('form',{class:'stack'},h('div',{class:'two'},h('label',{class:'f'},'Product name',name),h('label',{class:'f'},'Price',price)),
+    h('p',{class:'muted',style:'margin:0;font-size:.85rem',text:'Changing the price only affects new loans. Old loans keep the price from that day.'}),
+    h('button',{class:'btn primary',type:'submit',text:'Save changes'}),
+    armDelete(h('button',{class:'btn danger',type:'button'}),'Delete product',async()=>{if(await write(()=>db.doc('products/'+p.id).delete(),'Product deleted'))closeSheet()}));
+  form.addEventListener('submit',async e=>{e.preventDefault();const n=name.value.trim();if(!n)return;if(await write(()=>db.doc('products/'+p.id).set({name:n,price:r2(price.value),createdAt:p.createdAt||Date.now()}),'Product updated'))closeSheet()});
+  openSheet('Edit product',form);
+}
+
+function openLoan(customerId){
+  if(!S.customers.length){toast('Add a customer first.');openCustomer();return}
+  const cart=[];
+  const sel=h('select',{id:'lCust',required:true},h('option',{value:'',text:'Choose customer…'}),[...S.customers].sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(c=>h('option',{value:c.id,text:c.name,selected:c.id===customerId})));
+  const date=h('input',{id:'lDate',type:'date',value:today()});
+  const q=h('input',{id:'lSearch',class:'inp',type:'search',placeholder:'Search product to add',autocomplete:'off'});
+  const picker=h('div',{class:'picker'});const cartBox=h('div',{class:'cart'});const totalEl=h('span',{class:'money',text:money(0)});
+  const cName=h('input',{id:'lCName',class:'inp',placeholder:'Other item'});const cPrice=h('input',{id:'lCPrice',class:'inp',type:'number',inputmode:'decimal',min:'0',step:'0.01',placeholder:'Price'});
+  const note=h('input',{id:'lNote',placeholder:'Optional, e.g. “paid half later”'});
+  function add(name,price){const ex=cart.find(c=>c.name===name&&c.price===price);if(ex)ex.qty++;else cart.push({name,price:r2(price),qty:1});drawCart()}
+  function drawPicker(){const t=q.value.trim().toLowerCase();const list=S.products.filter(p=>!t||(p.name||'').toLowerCase().includes(t)).sort((a,b)=>(a.name||'').localeCompare(b.name||'')).slice(0,40);
+    picker.replaceChildren(...(list.length?list.map(p=>h('button',{type:'button',class:'pick',onclick:()=>add(p.name,p.price)},h('span',{text:p.name}),h('span',{},h('span',{class:'money muted',text:money(p.price)+'  '}),h('span',{class:'plus',text:'+'})))):[h('div',{class:'empty',style:'padding:14px',text:S.products.length?'No product matches. Add it below as an other item.':'No products saved yet. Add them in the Products tab, or type an item below.'})]))}
+  function drawCart(){const tot=r2(cart.reduce((a,c)=>a+c.price*c.qty,0));totalEl.textContent=money(tot);
+    cartBox.replaceChildren(...(cart.length?cart.map((c,i)=>h('div',{class:'cline'},h('div',{class:'nm'},c.name,h('small',{class:'money',text:money(c.price)+' each'})),
+      h('div',{class:'qty'},h('button',{type:'button','aria-label':'Less',onclick:()=>{c.qty--;if(c.qty<1)cart.splice(i,1);drawCart()},text:'−'}),h('span',{class:'num',text:c.qty}),h('button',{type:'button','aria-label':'More',onclick:()=>{c.qty++;drawCart()},text:'+'})),
+      h('strong',{class:'money',text:money(c.price*c.qty)}))):[h('div',{class:'empty',style:'padding:14px',text:'Tap products above to add them here.'})]))}
+  q.addEventListener('input',drawPicker);
+  const form=h('form',{class:'stack'},
+    h('div',{class:'two'},h('label',{class:'f'},'Customer',sel),h('label',{class:'f'},'Date',date)),
+    h('label',{class:'f'},'Add products',q),picker,
+    h('div',{class:'two',style:'grid-template-columns:1fr 110px auto'},cName,cPrice,h('button',{type:'button',class:'btn small',onclick:()=>{const n=cName.value.trim();if(!n){cName.focus();return}add(n,r2(cPrice.value));cName.value='';cPrice.value=''},text:'Add'})),
+    h('label',{class:'f'},'Items taken'),cartBox,
+    h('label',{class:'f'},'Note',note),
+    h('div',{class:'total-bar'},h('span',{text:'Total'}),totalEl),
+    h('button',{class:'btn primary',type:'submit',text:'Save loan'}));
+  form.addEventListener('submit',async e=>{e.preventDefault();if(!sel.value){toast('Choose a customer.');sel.focus();return}if(!cart.length){toast('Add at least one item.');return}
+    const total=r2(cart.reduce((a,c)=>a+c.price*c.qty,0));const cid=sel.value;
+    if(await write(()=>db.collection('loans').add({customerId:cid,customerEmail:emailOf(cid),date:date.value||today(),items:cart.map(c=>({...c})),total,note:note.value.trim(),createdAt:Date.now()}),'Loan saved: '+money(total))){closeSheet();S.tab='customers';S.customerId=cid;render()}});
+  drawPicker();drawCart();openSheet('New loan',form);
+}
+
+function openPayment(customerId,balance){
+  const amt=h('input',{id:'payAmt',type:'number',inputmode:'decimal',min:'0.01',step:'0.01',required:true,placeholder:'0.00'});
+  const method=h('select',{id:'payMethod'},['Cash',S.settings.payMethod||'GCash','Maya','Bank transfer','Other'].filter((v,i,a)=>a.indexOf(v)===i).map(m=>h('option',{text:m,value:m})));
+  const ref=h('input',{id:'payRef',placeholder:'Reference no. for online payments'});const date=h('input',{id:'payDate',type:'date',value:today()});
+  const form=h('form',{class:'stack'},
+    balance>0?h('div',{class:'row-head'},h('span',{class:'muted',text:'Balance: '+money(balance)}),h('button',{type:'button',class:'btn small',onclick:()=>{amt.value=r2(balance).toFixed(2)},text:'Pay full amount'})):null,
+    h('div',{class:'two'},h('label',{class:'f'},'Amount paid',amt),h('label',{class:'f'},'Date',date)),
+    h('div',{class:'two'},h('label',{class:'f'},'Paid by',method),h('label',{class:'f'},'Reference no.',ref)),
+    h('button',{class:'btn gold',type:'submit',text:'Save payment'}));
+  form.addEventListener('submit',async e=>{e.preventDefault();const a=r2(amt.value);if(a<=0){amt.focus();return}
+    if(await write(()=>db.collection('payments').add({customerId,customerEmail:emailOf(customerId),amount:a,method:method.value,ref:ref.value.trim(),date:date.value||today(),createdAt:Date.now()}),'Payment saved: '+money(a)))closeSheet()});
+  openSheet('Record payment',form);
+}
+
+function openMessage(c,b,loans,pays){
+  const st=S.settings;const lines=[];
+  lines.push(`Hi ${c.name}! This is ${st.storeName||'the store'}.`);
+  if(b>0.004){lines.push(`Your balance is ${money(b)}.`,'');
+    const sorted=[...loans].sort((x,y)=>(x.date||'').localeCompare(y.date||''));
+    if(sorted.length){lines.push('Items taken:');for(const l of sorted){lines.push(`${fmtDate(l.date)}:`);for(const it of l.items||[])lines.push(`  ${it.qty} x ${it.name} = ${money(it.price*it.qty)}`)}}
+    const paid=pays.reduce((a,p)=>a+(Number(p.amount)||0),0);if(paid>0)lines.push(`Payments received: ${money(paid)}`);
+    lines.push('');
+    if(st.payNumber){lines.push(`You can pay online via ${st.payMethod||'transfer'}:`,`${st.payNumber}${st.payName?' ('+st.payName+')':''}`)}
+    if(st.payNote)lines.push(st.payNote);
+  }else lines.push('You have no balance with us. Thank you!');
+  if(c.email)lines.push('',`See your list anytime (sign in with ${c.email}):`,location.origin+location.pathname);
+  lines.push('','Thank you!');
+  const ta=h('textarea',{id:'msgText',class:'inp msg'});ta.value=lines.join('\n');
+  const copy=h('button',{class:'btn primary',type:'button',text:'Copy message',onclick:()=>{const done=()=>toast('Copied. Paste it in Messenger or SMS.');try{navigator.clipboard.writeText(ta.value).then(done,()=>{ta.select();toast('Press and hold to copy the selected text.')})}catch(_){ta.select();toast('Press and hold to copy the selected text.')}}});
+  openSheet('Balance message',h('div',{class:'stack'},h('p',{class:'muted',style:'margin:0;font-size:.9rem',text:'Copy this and send it to the customer. You can edit it first.'}),ta,copy));
+}
+
+/* ---------- data (Firebase) ---------- */
+/* 1) PASTE YOUR FIREBASE SETTINGS HERE (Firebase console > Project settings > Your apps > Web app > Config) */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBuucsUN9L7Mne5bc1qh-5Q6ridcti7uRo",
+  authDomain: "ourstore-984ab.firebaseapp.com",
+  projectId: "ourstore-984ab",
+  appId: "1:414436417409:web:37a9731d431acf6cdb1280"
+};
+/* 2) STORE STAFF: Google emails that get the full app (must match firestore.rules). Everyone else sees only their own loans. */
+const STAFF_EMAILS = ["devkurtt@gmail.com", "kdlundang@gmail.com"];
+
+function showNotice(t){const n=$('notice');n.textContent=t;n.hidden=!t}
+(async function start(){
+  render();
+  if(!window.firebase){showNotice('Couldn\'t load. Check your internet connection and reload the page.');return}
+  if(FIREBASE_CONFIG.apiKey.startsWith('PASTE')){showNotice('Setup needed: paste your Firebase settings into index.html (see the README).');return}
+  firebase.initializeApp(FIREBASE_CONFIG);
+  const fs=firebase.firestore();
+  try{await fs.enablePersistence({synchronizeTabs:true})}catch(_){}
+  const auth=firebase.auth();
+  const err=$('lgErr');
+  function authError(x){const c=(x&&x.code)||'';if(/popup-closed|cancelled-popup/.test(c))return;
+    err.textContent=c==='auth/account-exists-with-different-credential'?'This email already signs in another way. Try the other button.':
+      c==='auth/unauthorized-domain'?'This website isn\'t allowed in Firebase yet. Add it under Authentication > Settings > Authorized domains.':
+      c==='auth/operation-not-allowed'?'This sign-in option isn\'t turned on in Firebase yet.':
+      'Couldn\'t sign in. If you opened this from Messenger or Facebook, open the link in Chrome or Safari and try again.';err.hidden=false}
+  async function signIn(provider){err.hidden=true;try{await auth.signInWithPopup(provider)}catch(x){if(/popup-blocked|not-supported/.test((x&&x.code)||'')){try{await auth.signInWithRedirect(provider)}catch(y){authError(y)}}else authError(x)}}
+  const fb=new firebase.auth.FacebookAuthProvider();fb.addScope('email');
+  $('gBtn').addEventListener('click',()=>signIn(new firebase.auth.GoogleAuthProvider()));
+  $('fBtn').addEventListener('click',()=>signIn(fb));
+  auth.getRedirectResult().catch(authError);
+  $('signOut').addEventListener('click',()=>auth.signOut());
+  let unsubs=[],slow=null;
+  auth.onAuthStateChanged(u=>{
+    unsubs.forEach(f=>f());unsubs=[];clearTimeout(slow);S.loaded.clear();showNotice('');
+    Object.assign(S,{products:[],customers:[],loans:[],payments:[],settings:{},customerId:null});
+    if(!u){db=null;S.authed=false;S.user=null;render();return}
+    const email=(u.email||'').toLowerCase();
+    S.user={email,name:u.displayName||''};S.authed=true;
+    S.role=(u.emailVerified&&STAFF_EMAILS.map(e=>e.toLowerCase()).includes(email))?'staff':'customer';
+    db=S.role==='staff'?fs:null;render();
+    let need=5;
+    slow=setTimeout(()=>showNotice('Still connecting… the list may be out of date until it loads.'),10000);
+    const done=name=>{S.loaded.add(name);if(S.loaded.size>=need){clearTimeout(slow);showNotice('')}};
+    const fail=e=>{clearTimeout(slow);S.loaded.add('customers');render();showNotice(e&&e.code==='permission-denied'?'This account can\'t see the list. Ask the store to check the email on your record.':'Couldn\'t load the list. Reload the page to try again.')};
+    const sub=(name,q)=>unsubs.push(q.onSnapshot(s=>{S[name]=s.docs.map(d=>({id:d.id,...d.data()}));done(name);render()},fail));
+    const subSettings=()=>unsubs.push(fs.doc('settings/store').onSnapshot(d=>{S.settings=d.exists?{...d.data()}:{};done('settings');if(S.tab!=='settings')settingsFilled=false;render()},fail));
+    if(S.role==='staff'){for(const n of ['products','customers','loans','payments'])sub(n,fs.collection(n));subSettings()}
+    else if(!email){clearTimeout(slow);S.loaded.add('customers');render()}
+    else{need=4;sub('customers',fs.collection('customers').where('email','==',email));sub('loans',fs.collection('loans').where('customerEmail','==',email));sub('payments',fs.collection('payments').where('customerEmail','==',email));subSettings()}
+  });
+})();
+})();
+</script>
+</body>
+</html>
